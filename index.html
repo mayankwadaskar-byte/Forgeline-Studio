@@ -891,7 +891,7 @@ section.dark{position:relative}
     <label class="bf-c"><input type="checkbox" name="consent" required><span>I agree to be contacted by email or WhatsApp about this enquiry. <b class="or">*</b></span></label>
     <input type="text" name="_honey" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">
     <p class="bf-err" id="bfErr" role="alert" hidden></p>
-    <div class="bf-go"><button class="pill pill-dark" type="submit">Send brief<svg aria-hidden="true"><use href="#ar"/></svg></button><span class="bf-note">You will get a confirmation email. Your details are sent to us through FormSubmit, our form service, and used only to reply to this enquiry.</span></div>
+    <div class="bf-go"><button class="pill pill-dark" type="submit">Send brief<svg aria-hidden="true"><use href="#ar"/></svg></button><span class="bf-note">You will get a confirmation email. Your details are emailed to us through our email service and used only to reply to this enquiry.</span></div>
    </form>
    <div class="bf-ok" id="bfOk" hidden>
     <span class="bf-tick" aria-hidden="true"><svg><use href="#ck"/></svg></span>
@@ -1095,12 +1095,18 @@ bfForm.addEventListener("submit",async e=>{e.preventDefault();const f=bfForm.ele
  const first=f.name.value.trim().split(" ")[0],to=f.email.value.trim(),btn=bfForm.querySelector("[type=submit]");
  btn.disabled=true;const btnHtml=btn.innerHTML;btn.textContent="Sending…";
  const auto=`Hi ${first},\n\nThank you for contacting Forgeline Studio. We have received your website brief, and a copy of it is below.\n\nWhat happens next:\n1. We read your brief and reply by email or WhatsApp, with questions or a written quote.\n2. If it is a good fit, we agree the pages, price and timeline in writing before any work starts.\n\nWant to add something? Just reply to this email, or message us on WhatsApp: https://wa.me/${WA}\n\nBest regards,\nMayank Wadaskar\nForgeline Studio\n${EMAIL} · +91 99756 06374\n\n---\nYour brief\n${briefText}`;
- let sent=false;
- try{const r=await fetch(FORM_ENDPOINT,{method:"POST",headers:{"Content-Type":"application/json",Accept:"application/json"},
-   body:JSON.stringify({name:f.name.value.trim(),email:to,phone:f.phone.value.trim()||"-",business:f.biz.value.trim()||"-",type,needs:needs.join(", ")||"-",size:size||"-",message:f.msg.value.trim(),
-    _subject:"New website brief from "+f.name.value.trim(),_replyto:to,_template:"table",_autoresponse:auto})});
-  const j=await r.json().catch(()=>({}));sent=r.ok&&String(j.success)==="true";if(!sent)console.warn("Forgeline form: FormSubmit said:",j.message||r.status)}catch(err){sent=false;console.warn("Forgeline form: could not reach FormSubmit:",err.message)}
- btn.disabled=false;btn.innerHTML=btnHtml;
+ let sent=false;const slow=setTimeout(()=>{btn.textContent="Still sending, please wait…"},8000);
+ const data={name:f.name.value.trim(),email:to,phone:f.phone.value.trim(),business:f.biz.value.trim(),type,needs:needs.join(", "),size:size||"",message:f.msg.value.trim()};
+ const post=async(url,body,ms)=>{const ac=new AbortController(),t=setTimeout(()=>ac.abort(),ms);try{const r=await fetch(url,{method:"POST",signal:ac.signal,headers:{"Content-Type":"application/json",Accept:"application/json"},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));return {ok:r.ok&&String(j.success)==="true",status:r.status,msg:j.message}}catch(err){return {ok:false,status:0,msg:err.message}}finally{clearTimeout(t)}};
+ if(location.protocol.startsWith("http")){
+  /* 1. our own sender on Vercel (/api/contact), which emails from the studio's Gmail */
+  const r1=await post("/api/contact",{...data,_honey:f._honey.value},25000);sent=r1.ok;if(!sent)console.warn("Forgeline form: /api/contact said:",r1.status,r1.msg);
+  /* 2. backup: FormSubmit, only if our sender is missing or not set up */
+  if(!sent&&(r1.status===404||r1.status===503||r1.status===405)){
+   const r2=await post(FORM_ENDPOINT,{...data,phone:data.phone||"-",business:data.business||"-",needs:data.needs||"-",size:data.size||"-",_subject:"New website brief from "+data.name,_replyto:to,_template:"table",_autoresponse:auto},75000);
+   sent=r2.ok;if(!sent)console.warn("Forgeline form: FormSubmit said:",r2.msg||r2.status)}
+ }
+ clearTimeout(slow);btn.disabled=false;btn.innerHTML=btnHtml;
  if(sent){$("bfOkH").innerHTML=`Thank you, ${esc(first)}. Your brief is sent.`;$("bfOkP").textContent=`We've emailed a confirmation to ${to}. We'll reply by email or WhatsApp. If you don't see the email, check your spam folder.`}
  const mail=$("bfMail");mail.hidden=sent;mail.href=`mailto:${EMAIL}?subject=${encodeURIComponent("Website brief from "+f.name.value.trim())}&body=${encodeURIComponent(briefText)}`;
  if(!sent){$("bfOkH").innerHTML=`Thank you, ${esc(first)}. Your brief is ready.`;$("bfOkP").textContent="It couldn't be sent automatically just now. Please send it with one tap below, by email or WhatsApp, or copy it.";

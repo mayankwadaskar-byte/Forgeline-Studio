@@ -1,0 +1,7 @@
+{
+  "name": "forgeline-studio-website",
+  "private": true,
+  "dependencies": {
+    "nodemailer": "^6.9.16"
+  }
+}
